@@ -1058,12 +1058,31 @@ void Install()
     uint8_t* cursor = thunkMemory;
     for (const VtableHook& hook : VTABLE_HOOKS)
     {
-        const uintptr_t vtableAddress = _exeBase + hook.vtableRva;
+        uintptr_t vtableAddress = _exeBase + hook.vtableRva;
         const ClassEntry* entry = ClassOf(static_cast<uint32_t>(vtableAddress));
         if (!entry || strcmp(entry->name, hook.className) != 0 || entry->objectOffset != 0)
         {
-            Log::Info("survey", "vtable for %s not at +0x%x in this exe, skipped", hook.className, hook.vtableRva);
-            continue;
+            // Another build (GOG, issue 2, 2026-11-28: all 7 skipped there, the aim stayed on the screen's centre):
+            // the class's own vtable found by its RTTI name, if exactly one has it at object offset 0.
+            entry = nullptr;
+            unsigned matches = 0;
+            for (const ClassEntry& candidate : _classes)
+            {
+                if (candidate.objectOffset == 0 && strcmp(candidate.name, hook.className) == 0)
+                {
+                    entry = &candidate;
+                    ++matches;
+                }
+            }
+            if (matches != 1)
+            {
+                Log::Info("survey", "vtable for %s not at +0x%x in this exe and %u found by name, skipped",
+                          hook.className, hook.vtableRva, matches);
+                continue;
+            }
+            vtableAddress = entry->vtable;
+            Log::Info("survey", "vtable for %s found by name at +0x%x (the Steam build's +0x%x)", hook.className,
+                      static_cast<unsigned>(vtableAddress - _exeBase), hook.vtableRva);
         }
         void** vtable = reinterpret_cast<void**>(vtableAddress);
         unsigned hookedCount = 0;
